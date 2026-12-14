@@ -1,0 +1,41 @@
+name: daily data
+
+# Runs several times a day: HEnEx publishes next-day results in the early
+# afternoon, and repeated runs are harmless because the archive only changes
+# when a new day or a newer file version appears. Missed runs catch up on
+# their own as long as the gap is shorter than the ~7 days HEnEx keeps listed.
+on:
+  schedule:
+    - cron: "17 12,13,15,19 * * *" # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-data
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Fetch new HEnEx results
+        run: greekpower archive
+      - name: Commit new data
+        run: |
+          git add data/
+          if git diff --cached --quiet; then
+            echo "No new data."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "data: update HEnEx day-ahead results"
+          git push
