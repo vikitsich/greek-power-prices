@@ -1,16 +1,37 @@
 """Command line entry point.
 
-    greekpower archive   download new HEnEx files into the Parquet archive
-    greekpower ingest    load HEnEx files straight into ClickHouse
-    greekpower load      load the whole Parquet archive into ClickHouse
+Fetch into the Parquet archive (``data/``):
+    greekpower henex              HEnEx day-ahead results (local only: blocks cloud runners)
+    greekpower weather-history    observed hourly weather
+    greekpower weather-forecast   today's weather forecast, saved as issued
+
+Warehouse:
+    greekpower load               load the whole archive into ClickHouse
+    greekpower ingest             load HEnEx straight into ClickHouse
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, timedelta
 
-from greekpower import archive, checks, henex
+import pandas as pd
+
+from greekpower import archive, checks, henex, weather
+
+
+def _today() -> date:
+    return pd.Timestamp.now(tz="UTC").date()
+
+
+def _days(start: date, end: date):
+    d = start
+    while d <= end:
+        yield d
+        d += timedelta(days=1)
+
+
+# --- HEnEx -----------------------------------------------------------------
 
 
 def _select(pubs: list[henex.Publication], days: int | None, day: date | None):
@@ -34,21 +55,22 @@ def _summary(pub: henex.Publication, df) -> str:
     )
 
 
-def cmd_archive(args) -> None:
+def cmd_henex(args) -> None:
     """Fetch days that are new or have a newer version than the archive."""
     pubs = _select(henex.list_publications("Results"), args.days, args.date)
     if not pubs:
         raise SystemExit("HEnEx page lists no DAM results; has the page changed?")
     changed = 0
     for pub in pubs:
-        stored = archive.stored_version(pub.delivery_day, args.root)
-        if stored is not None and stored >= pub.version:
+        stored = archive.read_day("dam_results", pub.delivery_day)
+        if stored is not None and int(stored["version"].max()) >= pub.version:
             continue
         df = henex.parse_results(henex.download(pub), source_file=pub.name)
         checks.check_day(df)
-        print("archived", archive.write_day(df, args.root), "-", _summary(pub, df))
+        path = archive.write_day("dam_results", pub.delivery_day, df)
+        print("archived", path, "-", _summary(pub, df))
         changed += 1
-    print(f"{changed} day(s) added or updated, latest listed: {pubs[-1].delivery_day}")
+    print(f"henex: {changed} day(s) added or updated, latest listed {pubs[-1].delivery_day}")
 
 
 def cmd_ingest(args) -> None:
@@ -60,30 +82,66 @@ def cmd_ingest(args) -> None:
         if args.dry_run:
             print("[dry-run]", _summary(pub, df))
         else:
-            warehouse.load_dam_results(df)
+            warehouse.load("dam_results", df)
             print("loaded", _summary(pub, df))
+
+
+# --- Weather ---------------------------------------------------------------
+
+
+def cmd_weather_history(args) -> None:
+    """Recent days are provisional at the source, so they are re-fetched each run."""
+    end = args.end or _today() - timedelta(days=1)
+    start = args.start or end - timedelta(days=6)
+    df = weather.history(start, end)
+    for day, part in df.groupby(df["time"].dt.date):
+        archive.write_day("weather_history", day, part)
+    print(f"weather-history: wrote {df['time'].dt.date.nunique()} day(s) for {start}..{end}")
+
+
+def cmd_weather_forecast(args) -> None:
+    df = weather.forecast(days=args.days)
+    issued = df["issued_on"].iloc[0]
+    path = archive.write_day("weather_forecast", issued, df)
+    print(f"weather-forecast: issued {issued}, {df['time'].min()}..{df['time'].max()} -> {path}")
+
+
+# --- Warehouse -------------------------------------------------------------
 
 
 def cmd_load(args) -> None:
     from greekpower import warehouse
 
-    df = archive.read_all(args.root)
-    print(f"loaded {warehouse.load_dam_results(df)} rows from {args.root}")
+    for dataset in args.datasets:
+        df = archive.read_all(dataset)
+        print(f"{dataset}: loaded {warehouse.load(dataset, df)} rows")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="greekpower")
     sub = parser.add_subparsers(dest="command", required=True)
+    iso = date.fromisoformat
 
     def add_selection(p):
         which = p.add_mutually_exclusive_group()
         which.add_argument("--days", type=int, help="Only the latest N delivery days")
-        which.add_argument("--date", type=date.fromisoformat, help="One delivery day (YYYY-MM-DD)")
+        which.add_argument("--date", type=iso, help="One delivery day (YYYY-MM-DD)")
 
-    p = sub.add_parser("archive", help="Save new HEnEx results to the Parquet archive")
+    def add_range(p):
+        p.add_argument("--start", type=iso, help="First day (YYYY-MM-DD)")
+        p.add_argument("--end", type=iso, help="Last day (YYYY-MM-DD), default yesterday")
+
+    p = sub.add_parser("henex", help="Archive HEnEx day-ahead results")
     add_selection(p)
-    p.add_argument("--root", type=archive.Path, default=archive.DEFAULT_ROOT)
-    p.set_defaults(func=cmd_archive)
+    p.set_defaults(func=cmd_henex)
+
+    p = sub.add_parser("weather-history", help="Archive observed weather (default: last 7 days)")
+    add_range(p)
+    p.set_defaults(func=cmd_weather_history)
+
+    p = sub.add_parser("weather-forecast", help="Archive today's weather forecast")
+    p.add_argument("--days", type=int, default=3)
+    p.set_defaults(func=cmd_weather_forecast)
 
     p = sub.add_parser("ingest", help="Load HEnEx results straight into ClickHouse")
     add_selection(p)
@@ -91,7 +149,7 @@ def main() -> None:
     p.set_defaults(func=cmd_ingest)
 
     p = sub.add_parser("load", help="Load the Parquet archive into ClickHouse")
-    p.add_argument("--root", type=archive.Path, default=archive.DEFAULT_ROOT)
+    p.add_argument("datasets", nargs="*", default=list(archive.DATASETS))
     p.set_defaults(func=cmd_load)
 
     args = parser.parse_args()

@@ -59,3 +59,4 @@ def check_day(df: pd.DataFrame) -> None:
 
     if problems:
         raise DataQualityError(f"{day}: " + "; ".join(problems))
+

@@ -1,9 +1,13 @@
 VENV ?= .venv
 PY := $(VENV)/bin/python
+# Run from source: macOS may hide the editable-install .pth file, which
+# Python 3.14+ then skips.
+export PYTHONPATH := src
+GP := $(PY) -m greekpower.cli
 
-.PHONY: setup up down ingest test sql clean
+.PHONY: setup up down fetch henex load test sql clean
 
-setup: ## Create the virtualenv and install the package
+setup: ## Create the virtualenv and install dependencies
 	python3 -m venv $(VENV)
 	$(PY) -m pip install -q -e '.[dev]'
 
@@ -13,8 +17,15 @@ up: ## Start ClickHouse
 down: ## Stop all services (data is kept in a Docker volume)
 	docker compose down
 
-ingest: ## Load every day currently published by HEnEx
-	$(VENV)/bin/greekpower ingest
+fetch: ## Update the archive from sources that work anywhere (also run in CI)
+	$(GP) weather-history
+	$(GP) weather-forecast
+
+henex: ## Update the archive with HEnEx day-ahead results (local machines only)
+	$(GP) henex
+
+load: ## Load the whole archive into ClickHouse
+	$(GP) load
 
 test:
 	$(VENV)/bin/pytest -q
@@ -22,5 +33,5 @@ test:
 sql: ## Open a ClickHouse SQL shell
 	docker exec -it greekpower-clickhouse clickhouse-client -d power
 
-clean: ## Stop services and delete the stored data
+clean: ## Stop services and delete the warehouse data (the archive stays)
 	docker compose down -v

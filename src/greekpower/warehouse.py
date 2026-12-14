@@ -20,10 +20,18 @@ def client() -> Client:
     )
 
 
-def load_dam_results(df: pd.DataFrame, ch: Client | None = None) -> int:
-    """Insert DAM results. Re-loading a day is safe: the table deduplicates."""
+# archive dataset -> ClickHouse table
+TABLES = {
+    "dam_results": "dam_results",
+    "weather_history": "weather_history",
+    "weather_forecast": "weather_forecast",
+}
+
+
+def load(dataset: str, df: pd.DataFrame, ch: Client | None = None) -> int:
+    """Insert rows of an archive dataset. Re-loading is safe: tables deduplicate."""
     if df.empty:
         return 0
     ch = ch or client()
-    ch.insert_df("dam_results", df)
+    ch.insert_df(TABLES[dataset], df)
     return len(df)
