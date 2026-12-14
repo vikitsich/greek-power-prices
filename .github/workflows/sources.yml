@@ -1,6 +1,7 @@
 name: source health
 
-# Checks that every data source answers from GitHub's runners.
+# Checks that the data sources used in the cloud answer from GitHub's runners.
+# (HEnEx and ADMIE refuse automated requests from here, so they are not listed.)
 # Run it by hand, or let it run weekly to catch sources that change or block us.
 on:
   workflow_dispatch:
@@ -14,10 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: HEnEx day-ahead page
-            url: https://www.enexgroup.gr/web/guest/markets-publications-el-day-ahead-market
-          - name: ADMIE file API
-            url: https://www.admie.gr/getOperationMarketFilewRange?dateStart=2026-12-10&dateEnd=2026-12-10&FileCategory=RealTimeSCADARES
           - name: Open-Meteo forecast
             url: https://api.open-meteo.com/v1/forecast?latitude=37.98&longitude=23.73&hourly=temperature_2m&forecast_days=1
           - name: Open-Meteo archive
