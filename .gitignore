@@ -5,3 +5,6 @@ __pycache__/
 .env
 *.xlsx
 .DS_Store
+
+# HEnEx data: kept locally, not redistributed (terms unclear)
+data/dam_results/

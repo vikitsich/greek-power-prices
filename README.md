@@ -17,6 +17,12 @@ From the daily results of the Hellenic Energy Exchange (HEnEx) day-ahead market:
 - **Demand** by voltage level, plus Crete
 - **Cross-border flows** with Albania, Bulgaria, Italy, North Macedonia and Turkey
 
+Together with hourly **weather** from Open-Meteo at points that stand for
+demand (Athens, Thessaloniki), solar (Thessaly, West Macedonia, Central
+Greece, Peloponnese) and wind (Evia, Thrace, Achaia). Weather forecasts are
+also saved as issued each day, so a next-day price model can be trained on
+what was actually known at the time.
+
 Questions it should answer: how often do midday solar hours push prices to zero?
 How does the share of renewables move the price? What does an evening peak cost
 compared to noon?
@@ -24,14 +30,15 @@ compared to noon?
 ## Architecture
 
 ```
-HEnEx DAM files ──► Python ingestion ──► ClickHouse ──► dbt ──► Cube ──► Dashboard
-                    (Airflow DAG)        raw tables     marts   semantic
-                                                                layer
+HEnEx, Open-Meteo ──► Parquet archive ──► ClickHouse ──► dbt ──► Cube ──► Dashboard
+                     (data/, updated    raw tables     marts   semantic
+                      by GitHub Actions)                       layer
 ```
 
 | Layer          | Tool        | Status |
 | -------------- | ----------- | ------ |
 | Ingestion      | Python      | done   |
+| Archive        | Parquet in git, daily GitHub Actions run | done |
 | Warehouse      | ClickHouse  | done   |
 | Orchestration  | Airflow     | next   |
 | Transformation | dbt         | planned |
@@ -45,7 +52,9 @@ You need Docker (Docker Desktop, Colima or OrbStack) and Python 3.11+.
 ```bash
 make setup     # virtualenv + package
 make up        # start ClickHouse
-make ingest    # load every day HEnEx currently lists
+make henex     # archive the day-ahead results HEnEx currently lists
+make fetch     # archive recent weather and today's forecast
+make load      # load the archive into ClickHouse
 make sql       # open a SQL shell
 ```
 
@@ -66,6 +75,14 @@ GROUP BY classification
 ORDER BY mwh DESC;
 ```
 
+## Data sources
+
+| Source | Data | Access |
+| ------ | ---- | ------ |
+| [HEnEx](https://www.enexgroup.gr/web/guest/markets-publications-el-day-ahead-market) | Day-ahead prices, generation mix, demand, flows | Public files. Refuses requests from cloud runners, so it is archived from a local machine. |
+| [Open-Meteo](https://open-meteo.com) | Hourly weather and forecasts | Free API, [CC BY 4.0](https://open-meteo.com/en/license). Archived daily by GitHub Actions. |
+| [ENTSO-E](https://transparency.entsoe.eu) | Prices, actual load and generation, neighbouring markets | Free API with a token. Planned: the cloud source for prices and actual grid data. |
+
 ## Data notes
 
 - **Source:** [HEnEx day-ahead market publications](https://www.enexgroup.gr/web/guest/markets-publications-el-day-ahead-market),
@@ -84,15 +101,20 @@ ORDER BY mwh DESC;
 ## Roadmap
 
 - [x] Ingest HEnEx day-ahead results into ClickHouse
+- [x] Hourly weather and as-issued forecasts, archived daily in the cloud
 - [ ] Airflow DAG for daily runs and historical backfill
 - [ ] dbt models: prices, generation mix, demand, flows
 - [ ] Cube semantic layer with pre-aggregations
 - [ ] Dashboard
-- [ ] Neighbouring markets and actual generation (ENTSO-E)
+- [ ] Prices, actual load and generation from ENTSO-E (cloud source)
+- [ ] Next-day price forecast model
 - [ ] Public demo
 
 ## License
 
-Code under the [MIT License](LICENSE). The market data belongs to HEnEx and is
-not redistributed in this repository; the pipeline downloads it from the
-official source.
+Code under the [MIT License](LICENSE).
+
+- Market data belongs to HEnEx and is not redistributed here: the archive in
+  `data/dam_results/` is git-ignored and built locally from the official source.
+- Weather data in `data/weather_*` is from [Open-Meteo](https://open-meteo.com),
+  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
