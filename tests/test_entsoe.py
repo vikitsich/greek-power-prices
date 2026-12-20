@@ -70,3 +70,18 @@ def test_upsert_day_merges_parts_of_a_day(tmp_path):
     assert stored["price_eur_mwh"].tolist() == [10.0, 20.0, 20.0]
     # Writing the same rows again changes nothing.
     assert not archive.upsert_day("entsoe_prices", day, rows([1, 2], 20.0), tmp_path)
+
+
+def test_errors_never_contain_the_token(monkeypatch):
+    import pytest
+
+    class Resp:
+        status_code = 404
+        content = b"not found"
+
+    monkeypatch.setenv("ENTSOE_API_TOKEN", "secret-token-123")
+    monkeypatch.setattr(entsoe.requests, "get", lambda *a, **k: Resp())
+    with pytest.raises(entsoe.EntsoeError) as info:
+        entsoe._request({"documentType": "A44"}, retries=0)
+    assert "secret-token-123" not in str(info.value)
+    assert "documentType=A44" in str(info.value)

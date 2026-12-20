@@ -58,22 +58,39 @@ def _fmt(d: date) -> str:
     return f"{d:%Y%m%d}0000"  # API wants yyyyMMddHHmm in UTC
 
 
+def _describe(params: dict) -> str:
+    """The query without the token, safe to print in logs."""
+    return ", ".join(f"{k}={v}" for k, v in params.items() if k != "securityToken")
+
+
 def _request(params: dict, retries: int = 4) -> bytes | None:
-    """GET one document. Returns None when the API has no data for the query."""
-    params = {"securityToken": _token(), **params}
+    """GET one document. Returns None when the API has no data for the query.
+
+    Errors never include the URL, because it carries the token.
+    """
+    query = {"securityToken": _token(), **params}
     for attempt in range(retries + 1):
-        resp = requests.get(API_URL, params=params, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
-        if resp.status_code in (429, 500, 502, 503, 504) and attempt < retries:
-            time.sleep(5 * 2**attempt)
+        try:
+            resp = requests.get(API_URL, params=query, timeout=TIMEOUT, headers={"User-Agent": USER_AGENT})
+        except requests.RequestException as exc:
+            status, error = None, type(exc).__name__
+        else:
+            status, error = resp.status_code, None
+        # 599 is a gateway timeout the platform sends under load.
+        if (error or status in (429, 500, 502, 503, 504, 599)) and attempt < retries:
+            time.sleep(10 * 2**attempt)
             continue
+        if error:
+            raise EntsoeError(f"ENTSO-E request failed ({error}) for {_describe(params)}") from None
         if b"Acknowledgement_MarketDocument" in resp.content[:500]:
             reason = ET.fromstring(resp.content).findtext(".//{*}Reason/{*}text", "")
             if "No matching data" in reason:
                 return None
-            raise EntsoeError(f"ENTSO-E refused the request: {reason}")
-        resp.raise_for_status()
+            raise EntsoeError(f"ENTSO-E refused the request ({reason}) for {_describe(params)}")
+        if status != 200:
+            raise EntsoeError(f"ENTSO-E answered HTTP {status} for {_describe(params)}")
         return resp.content
-    raise EntsoeError("ENTSO-E kept failing after retries")
+    raise EntsoeError(f"ENTSO-E kept failing after retries for {_describe(params)}")
 
 
 def _ts_parse(dt: str) -> datetime:
