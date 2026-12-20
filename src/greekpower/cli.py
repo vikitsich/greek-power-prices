@@ -4,6 +4,7 @@ Fetch into the Parquet archive (``data/``):
     greekpower henex              HEnEx day-ahead results (local only: blocks cloud runners)
     greekpower weather-history    observed hourly weather
     greekpower weather-forecast   today's weather forecast, saved as issued
+    greekpower entsoe             ENTSO-E prices, load, generation (needs ENTSOE_API_TOKEN)
 
 Warehouse:
     greekpower load               load the whole archive into ClickHouse
@@ -17,7 +18,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from greekpower import archive, checks, henex, weather
+from greekpower import archive, checks, entsoe, henex, weather
 
 
 def _today() -> date:
@@ -106,6 +107,32 @@ def cmd_weather_forecast(args) -> None:
     print(f"weather-forecast: issued {issued}, {df['time'].min()}..{df['time'].max()} -> {path}")
 
 
+# --- ENTSO-E ---------------------------------------------------------------
+
+ENTSOE_QUERIES = {
+    "entsoe_prices": (entsoe.prices, list(entsoe.ZONES)),
+    "entsoe_load": (entsoe.load, ["GR"]),
+    "entsoe_generation": (entsoe.generation, ["GR"]),
+    "entsoe_res_forecast": (entsoe.res_forecast, ["GR"]),
+}
+
+
+def cmd_entsoe(args) -> None:
+    """Default window: last 7 days through tomorrow (day-ahead prices)."""
+    start = args.start or _today() - timedelta(days=7)
+    end = (args.end or _today() + timedelta(days=1)) + timedelta(days=1)  # exclusive
+    for dataset, (fetch, zones) in ENTSOE_QUERIES.items():
+        df = pd.concat([fetch(z, start, end) for z in zones], ignore_index=True)
+        if df.empty:
+            print(f"{dataset}: no data")
+            continue
+        changed = sum(
+            archive.upsert_day(dataset, day, part.reset_index(drop=True))
+            for day, part in df.groupby(df["time"].dt.date)
+        )
+        print(f"{dataset}: {len(df)} rows, {changed} day file(s) changed, up to {df['time'].max()}")
+
+
 # --- Warehouse -------------------------------------------------------------
 
 
@@ -142,6 +169,10 @@ def main() -> None:
     p = sub.add_parser("weather-forecast", help="Archive today's weather forecast")
     p.add_argument("--days", type=int, default=3)
     p.set_defaults(func=cmd_weather_forecast)
+
+    p = sub.add_parser("entsoe", help="Archive ENTSO-E data (default: last 7 days to tomorrow)")
+    add_range(p)
+    p.set_defaults(func=cmd_entsoe)
 
     p = sub.add_parser("ingest", help="Load HEnEx results straight into ClickHouse")
     add_selection(p)

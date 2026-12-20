@@ -25,6 +25,10 @@ TABLES = {
     "dam_results": "dam_results",
     "weather_history": "weather_history",
     "weather_forecast": "weather_forecast",
+    "entsoe_prices": "entsoe_prices",
+    "entsoe_load": "entsoe_load",
+    "entsoe_generation": "entsoe_generation",
+    "entsoe_res_forecast": "entsoe_res_forecast",
 }
 
 
