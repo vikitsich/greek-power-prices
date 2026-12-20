@@ -30,8 +30,8 @@ compared to noon?
 ## Architecture
 
 ```
-HEnEx, Open-Meteo ──► Parquet archive ──► ClickHouse ──► dbt ──► Cube ──► Dashboard
-                     (data/, updated    raw tables     marts   semantic
+ENTSO-E, HEnEx,   ──► Parquet archive ──► ClickHouse ──► dbt ──► Cube ──► Dashboard
+Open-Meteo           (data/, updated    raw tables     marts   semantic
                       by GitHub Actions)                       layer
 ```
 
@@ -47,13 +47,14 @@ HEnEx, Open-Meteo ──► Parquet archive ──► ClickHouse ──► dbt �
 
 ## Quick start
 
-You need Docker (Docker Desktop, Colima or OrbStack) and Python 3.11+.
+You need Docker (Docker Desktop, Colima or OrbStack), Python 3.11+ and a free
+[ENTSO-E API token](https://transparency.entsoe.eu) in `.env` (see `.env.example`).
 
 ```bash
 make setup     # virtualenv + package
 make up        # start ClickHouse
 make henex     # archive the day-ahead results HEnEx currently lists
-make fetch     # archive recent weather and today's forecast
+make fetch     # archive recent ENTSO-E data, weather and today's forecast
 make load      # load the archive into ClickHouse
 make sql       # open a SQL shell
 ```
@@ -81,7 +82,7 @@ ORDER BY mwh DESC;
 | ------ | ---- | ------ |
 | [HEnEx](https://www.enexgroup.gr/web/guest/markets-publications-el-day-ahead-market) | Day-ahead prices, generation mix, demand, flows | Public files. Refuses requests from cloud runners, so it is archived from a local machine. |
 | [Open-Meteo](https://open-meteo.com) | Hourly weather and forecasts | Free API, [CC BY 4.0](https://open-meteo.com/en/license). Archived daily by GitHub Actions. |
-| [ENTSO-E](https://transparency.entsoe.eu) | Prices, actual load and generation, neighbouring markets | Free API with a token. Planned: the cloud source for prices and actual grid data. |
+| [ENTSO-E](https://transparency.entsoe.eu) | Day-ahead prices (Greece, Bulgaria, South Italy), actual and forecast load, actual generation by fuel, solar and wind forecasts | Free API with a token. History from January 2025. Not redistributed in this repository. |
 
 ## Data notes
 
@@ -102,11 +103,11 @@ ORDER BY mwh DESC;
 
 - [x] Ingest HEnEx day-ahead results into ClickHouse
 - [x] Hourly weather and as-issued forecasts, archived daily in the cloud
+- [x] ENTSO-E prices, load and generation
 - [ ] Airflow DAG for daily runs and historical backfill
 - [ ] dbt models: prices, generation mix, demand, flows
 - [ ] Cube semantic layer with pre-aggregations
 - [ ] Dashboard
-- [ ] Prices, actual load and generation from ENTSO-E (cloud source)
 - [ ] Next-day price forecast model
 - [ ] Public demo
 
@@ -116,5 +117,7 @@ Code under the [MIT License](LICENSE).
 
 - Market data belongs to HEnEx and is not redistributed here: the archive in
   `data/dam_results/` is git-ignored and built locally from the official source.
+- ENTSO-E data (`data/entsoe_*`) is not redistributed here either; it is
+  git-ignored and fetched with your own token.
 - Weather data in `data/weather_*` is from [Open-Meteo](https://open-meteo.com),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

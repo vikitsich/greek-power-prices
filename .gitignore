@@ -8,3 +8,5 @@ __pycache__/
 
 # HEnEx data: kept locally, not redistributed (terms unclear)
 data/dam_results/
+# ENTSO-E data: reuse terms unclear, kept out of the public repo
+data/entsoe_*/
